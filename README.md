@@ -1,29 +1,23 @@
-# ESP32 FreeRTOS: Tasks, Priorities, Two Cores, Queues and Mutexes
+# ESP32 FreeRTOS for Beginners: Tasks, Two Cores and Queues
 
 ![ESP32](https://img.shields.io/badge/ESP32-Arduino%20core%203.x-0066CC?logo=espressif&logoColor=white)
 ![Chapter](https://img.shields.io/badge/IoTBhai%20Bootcamp-Chapter%2016-E4572E)
-![Experiments](https://img.shields.io/badge/experiments-9-E07B00)
+![Experiments](https://img.shields.io/badge/experiments-3-E07B00)
 ![License](https://img.shields.io/badge/license-MIT-13233A)
 
 Arduino code for **Chapter 16: FreeRTOS & Task Management** of the **IoTBhai Full-Stack IoT Engineer Bootcamp**.
 
-Until now, one `loop()` did every job: read the sensor, draw the screen, blink the LED, one after another. Chapter 10 kept it responsive with `millis()` state machines. This chapter gives **every job its own loop**: a FreeRTOS **task**. The scheduler shares the CPU, the ESP32's **two cores** run tasks in parallel, and **queues**, **mutexes** and **semaphores** let the tasks work together safely.
+Until now, one `loop()` did every job: read the sensor, draw the screen, blink the LED, one after another. If one job waited, every job waited. This chapter gives **every job its own loop**: a FreeRTOS **task**. You put tasks on the ESP32's **two cores** and pass data between them with a **queue**.
 
 And here's the surprise: you've been using FreeRTOS **since Chapter 6**. `setup()` and `loop()` already run inside a task called `loopTask`.
 
-**One video, four parts, nine experiments.** Every idea on the slides has its own small sketch you upload and run right after it. Each one is standalone: one folder, one sketch. **Eight of the nine need only the ESP32 board.**
+**One video, three parts, three experiments.** Each experiment adds one new idea. The first two need only the ESP32 board.
 
 | Part | Topic | # | Experiment | Hardware | Code |
 |---|---|---|---|---|---|
-| 1 | **Tasks** | 1 | Hello, tasks: `loop()` is a task too | ESP32 only | [`Ch16_1_Hello_Tasks`](Part-1-Tasks/Ch16_1_Hello_Tasks) |
-| | | 2 | `vTaskDelay()` vs a busy loop, and `vTaskDelayUntil()` | ESP32 only | [`Ch16_2_vTaskDelay_vs_Busy`](Part-1-Tasks/Ch16_2_vTaskDelay_vs_Busy) |
-| 2 | **Scheduling** | 3 | Priorities and starvation (and the task watchdog) | ESP32 only | [`Ch16_3_Priorities`](Part-2-Scheduling/Ch16_3_Priorities) |
-| | | 4 | Core pinning: one core vs two | ESP32 only | [`Ch16_4_Core_Pinning`](Part-2-Scheduling/Ch16_4_Core_Pinning) |
-| | | 5 | Stack size: high-water mark and overflow | ESP32 only | [`Ch16_5_Stack_Size`](Part-2-Scheduling/Ch16_5_Stack_Size) |
-| 3 | **Tasks talking** | 6 | A queue between two tasks | ESP32 only | [`Ch16_6_Queue`](Part-3-Tasks-Talking/Ch16_6_Queue) |
-| | | 7 | A mutex for Serial and a shared counter | ESP32 only | [`Ch16_7_Mutex_Serial`](Part-3-Tasks-Talking/Ch16_7_Mutex_Serial) |
-| | | 8 | ISR → binary semaphore → task | ESP32 (BOOT button) | [`Ch16_8_ISR_Semaphore`](Part-3-Tasks-Talking/Ch16_8_ISR_Semaphore) |
-| 4 | **The lab** | 9 | DHT22 on Core 0 → queue → OLED on Core 1 | DHT22 + 1.3" I2C OLED | [`Ch16_9_Lab_Sensor_Display`](Part-4-Lab-Sensor-Display/Ch16_9_Lab_Sensor_Display) |
+| 1 | **Tasks** | 1 | Hello, tasks: two jobs, two tasks | ESP32 only | [`Ch16_1_Hello_Tasks`](Part-1-Tasks/Ch16_1_Hello_Tasks) |
+| 2 | **Two cores** | 2 | Pin one task to Core 0, one to Core 1 | ESP32 only | [`Ch16_2_Two_Cores`](Part-2-Two-Cores/Ch16_2_Two_Cores) |
+| 3 | **Queue + the lab** | 3 | DHT22 on Core 0 → queue → e-Paper on Core 1 | DHT22 + 1.54" e-Paper | [`Ch16_3_Lab_Sensor_Display`](Part-3-Lab-Sensor-Display/Ch16_3_Lab_Sensor_Display) |
 
 ---
 
@@ -33,28 +27,19 @@ And here's the surprise: you've been using FreeRTOS **since Chapter 6**. `setup(
 One loop() (Ch 6–15)          Tasks (Ch 16)
 ┌──────────────────────┐      Core 0                    Core 1
 │ read DHT22           │      ┌────────────┐  queue    ┌─────────────┐
-│ draw OLED            │  →   │ sensorTask │ ───────▶ │ displayTask │
+│ draw e-Paper         │  →   │ sensorTask │ ───────▶ │ displayTask │
 │ blink LED            │      └────────────┘           └─────────────┘
-│ ...one at a time     │      each with its own loop, its own delay, its own stack
+│ ...one at a time     │      each task has its own loop and its own delay()
 └──────────────────────┘
 ```
 
-**The scheduler's one rule:** the **highest-priority task that is Ready** runs. A task that waits in `vTaskDelay()` or `xQueueReceive()` is **Blocked** and costs no CPU at all.
+**Three words for this chapter:**
 
-| State | Meaning |
+| Word | Meaning |
 |---|---|
-| **Running** | Using the CPU right now (one task per core) |
-| **Ready** | Wants the CPU, waiting for its turn |
-| **Blocked** | Waiting for time, data or a signal: uses no CPU |
-
-### FreeRTOS on the ESP32: four facts the generic tutorials get wrong
-
-| Fact | Detail |
-|---|---|
-| **`loop()` is already a task** | `loopTask`: priority 1, Core 1, 8 KB stack (core 3.x) |
-| **Stack sizes are in bytes** | Vanilla FreeRTOS uses words. On the ESP32, `xTaskCreate(…, 2048, …)` means 2048 **bytes**, and `uxTaskGetStackHighWaterMark()` returns bytes |
-| **Priorities are 0 to 24** | `configMAX_PRIORITIES` is 25. Higher number = more important. IDLE = 0 |
-| **`delay()` calls `vTaskDelay()`** | It blocks **the calling task only**, not the CPU. The Chapter 10 "no `delay()`" rule still holds when many jobs share one loop; inside a task, blocking is the right thing to do |
+| **Task** | A function with its own forever loop. Several tasks run side by side. |
+| **Core** | The ESP32 has two CPU cores, 0 and 1. Each one can run a task at the same moment. |
+| **Queue** | A waiting line between two tasks. One puts data in, the other takes it out. |
 
 ---
 
@@ -63,434 +48,156 @@ One loop() (Ch 6–15)          Tasks (Ch 16)
 1. **Arduino IDE 2.x** with the **ESP32 board package**, core **3.x** (Boards Manager → *esp32* by Espressif).
 2. Board: **ESP32 Dev Module**.
 3. Serial Monitor: **115200 baud**.
-4. Libraries: only Experiment 9 needs any (listed in its section). FreeRTOS is built into the ESP32 core: no `#include` needed.
+4. FreeRTOS is built into the ESP32 core: no `#include` and no library needed. Only Experiment 3 needs libraries (listed in its section).
 
 ### What you need (whole chapter)
 
 | Part | Used in | Buy |
 |---|---|---|
 | ESP32 DevKit (classic ESP32-WROOM-32) | All | [AliExpress](https://s.click.aliexpress.com/e/_c2IAMVUX) · [Amazon](https://amzn.to/493Wv5A) |
-| On-board LED (GPIO 2) and BOOT button (GPIO 0) | 1–3, 6, 8 | on the DevKit |
-| DHT22 module | 9 (from Chapter 11) | [amazon.com/shop/iotbhai](https://www.amazon.com/shop/iotbhai) |
-| 1.3" I2C OLED, SH1106 128×64 | 9 (from Chapter 13) | [amazon.com/shop/iotbhai](https://www.amazon.com/shop/iotbhai) |
-| Jumper wires | 9 | [amazon.com/shop/iotbhai](https://www.amazon.com/shop/iotbhai) |
-
-> **No on-board LED** (e.g. DevKitC)? Add an LED + 220 Ω resistor from GPIO 2 to GND.
+| On-board LED (GPIO 2) | 1, 2 | on the DevKit |
+| DHT22 module | 3 (from Chapter 11) | [amazon.com/shop/iotbhai](https://www.amazon.com/shop/iotbhai) |
+| Waveshare 1.54" e-Paper V2 (200×200) | 3 (from Chapters 13 and 15) | [amazon.com/shop/iotbhai](https://www.amazon.com/shop/iotbhai) |
+| Breadboard and jumper wires | 3 | [amazon.com/shop/iotbhai](https://www.amazon.com/shop/iotbhai) |
 
 ---
-
-# Part 1: Tasks
 
 ## Experiment 1: Hello, Tasks
 
-Two tasks of our own run beside `loop()`: one blinks the LED, one counts. Every task prints its name, its core and its free stack, which shows `loop()` is just one more task.
+Two jobs: blink the LED every 250 ms, and print a counter every second. Each job gets **its own task**, with its own `while (true)` loop and its own `delay()`.
 
-**Hardware:** just the ESP32. No wiring.
+In one `loop()`, a `delay()` freezes every job (the Chapter 10 problem). **Inside a task, `delay()` pauses only that task.** The other task keeps running.
 
-#### [`Ch16_1_Hello_Tasks`](Part-1-Tasks/Ch16_1_Hello_Tasks/Ch16_1_Hello_Tasks.ino): two tasks plus loopTask
+#### Wiring
+
+None. The LED on GPIO 2 is on the DevKit board.
+
+#### [`Ch16_1_Hello_Tasks`](Part-1-Tasks/Ch16_1_Hello_Tasks/Ch16_1_Hello_Tasks.ino)
 
 ```cpp
-void blinkTask(void *pvParameters) {
-  for (;;) {                                   // a task never returns
-    digitalWrite(LED_PIN, !digitalRead(LED_PIN));
-    vTaskDelay(pdMS_TO_TICKS(500));            // block this task for 500 ms
+void blinkTask(void *parameter) {
+  pinMode(LED_PIN, OUTPUT);
+  while (true) {                    // a task loops forever
+    digitalWrite(LED_PIN, HIGH);
+    delay(250);                     // pauses blinkTask only
+    digitalWrite(LED_PIN, LOW);
+    delay(250);
   }
 }
 
-//          function    name     stack(bytes) parameter priority handle
-xTaskCreate(blinkTask, "blink", 2048,        NULL,     1,       NULL);
+//          function   name     stack  parameter priority handle
+xTaskCreate(blinkTask, "blink", 2048,  NULL,     1,       NULL);
+xTaskCreate(countTask, "count", 2048,  NULL,     1,       NULL);
 ```
 
-Expected Serial Monitor output (the core of the unpinned tasks may differ):
+The six arguments of `xTaskCreate()`:
+
+| Argument | Here | Meaning |
+|---|---|---|
+| function | `blinkTask` | The task's code |
+| name | `"blink"` | A name, for debugging |
+| stack | `2048` | Memory for the task, in bytes |
+| parameter | `NULL` | Data to hand to the task (none here) |
+| priority | `1` | Higher number = more important. `1` is the same as `loop()` |
+| handle | `NULL` | A way to control the task later (not needed here) |
+
+Expected Serial Monitor output:
 
 ```
-setup() runs in task "loopTask" · core 1 · priority 1
-[blink]    core 0 · priority 1 · free stack 1316 bytes
-[count]    count=1 · core 0 · free stack 1308 bytes
-[loopTask] core 1 · free stack 6884 bytes
-[count]    count=2 · core 1 · free stack 1308 bytes
+setup() runs in task: loopTask
+count = 1
+count = 2
+count = 3
 ```
+
+The LED blinks the whole time. Neither job waits for the other.
 
 | Problem | Likely cause | Fix |
 |---|---|---|
-| LED doesn't blink | No LED on GPIO 2 on your board | Add an external LED + 220 Ω on GPIO 2 |
-| `count` changes core between lines | `xTaskCreate()` doesn't pin a task | Expected. Experiment 4 shows how to pin |
-| Board resets with "stack overflow" | Stack too small for what the task does | Use 2048 bytes or more (Experiment 5) |
-
-## Experiment 2: Block the Task, Not the CPU
-
-**A) `vTaskDelay()` vs a busy loop.** A priority-2 worker and a priority-1 blink task share Core 1. Every 8 s the worker switches how it waits. With `vTaskDelay()` it **Blocks**, so blink gets the CPU. With `while (millis() - t < 100) {}` it **never Blocks**: it's always the highest Ready task, so blink starves and the LED freezes.
-
-**B) `vTaskDelay()` vs `vTaskDelayUntil()`.** Two tasks on Core 0 do a random 0–20 ms of work, then wait "100 ms". `vTaskDelay(100)` waits 100 ms *after* the work, so the period drifts (100–120 ms). `vTaskDelayUntil(&last, 100)` wakes 100 ms after the *last wake*: exactly 100 ms.
-
-**Hardware:** just the ESP32. No wiring.
-
-#### [`Ch16_2_vTaskDelay_vs_Busy`](Part-1-Tasks/Ch16_2_vTaskDelay_vs_Busy/Ch16_2_vTaskDelay_vs_Busy.ino)
-
-```cpp
-if (workerBusy) {
-  t = millis();
-  while (millis() - t < 100) { }        // spins: never Blocks
-} else {
-  vTaskDelay(pdMS_TO_TICKS(100));       // Blocks: the CPU is free for others
-}
-
-vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(100));   // fixed rate, no drift
-```
-
-Expected Serial Monitor output (a reporter task on Core 0 keeps printing while Core 1 starves):
-
-```
-worker: BLOCKING · LED toggles/s: 4 · vTaskDelay period: 112 ms · vTaskDelayUntil period: 100 ms
---- worker now BUSY: watch the LED stop ---
-worker: BUSY     · LED toggles/s: 0 · vTaskDelay period: 105 ms · vTaskDelayUntil period: 100 ms
---- worker now BLOCKING: the LED is back ---
-```
-
-| Problem | Likely cause | Fix |
-|---|---|---|
-| LED never stops | Worker and blink on different cores | Keep both pinned to Core 1, worker at priority 2 |
-| Output stops during BUSY | Reporter moved to Core 1 | Keep the reporter on Core 0 |
-
-### Key ideas (Part 1)
-
-- **A task is a function that never returns:** `for (;;) { … }`, or it deletes itself with `vTaskDelete(NULL)`.
-- **`loop()` runs in `loopTask`** (priority 1, Core 1). Every sketch since Chapter 6 was a FreeRTOS program.
-- **Block the task, not the CPU.** `vTaskDelay()` (and `delay()`) Blocks only the calling task.
-- **A busy loop never Blocks** and starves every lower-priority task on its core.
-- **`vTaskDelayUntil()`** for a fixed rate; `vTaskDelay()` drifts by the work time.
+| LED doesn't blink | Your board's LED isn't on GPIO 2 | Change `LED_PIN`, or connect an LED + 220 Ω resistor to GPIO 2 |
+| Nothing in the Serial Monitor | Wrong baud rate | Set it to 115200 and press EN (reset) |
 
 ---
 
-# Part 2: Scheduling
+## Experiment 2: Two Cores
 
-## Experiment 3: Priorities and Starvation
+The ESP32 has **two CPU cores**. You can choose where each task runs:
 
-`blink` (priority 1) and `worker` (priority 3) are both pinned to **Core 0**. Press **BOOT** to switch the worker from `vTaskDelay(10)` to a busy loop:
-
-| Worker waits with | Worker priority 3 (higher) | Worker priority 1 (same) |
-|---|---|---|
-| `vTaskDelay(10)` | Everyone runs | Everyone runs |
-| busy loop | **blink starves**, LED freezes | blink still runs (equal priorities take turns each tick) |
-| | IDLE0 starves → **task watchdog** after ~5 s | IDLE0 starves → **task watchdog** after ~5 s |
-
-The IDLE task (priority 0) is below both, so a task that never Blocks starves it either way. The **Task Watchdog** notices that IDLE0 hasn't run and prints an error. That's Chapter 19's topic; here we only see it.
-
-**Hardware:** just the ESP32 (LED GPIO 2, BOOT button GPIO 0). No wiring.
-
-#### [`Ch16_3_Priorities`](Part-2-Scheduling/Ch16_3_Priorities/Ch16_3_Priorities.ino)
-
-```cpp
-const UBaseType_t WORKER_PRIORITY = 3;   // try 3, then 1
-
-xTaskCreatePinnedToCore(blinkTask,  "blink",  2048, NULL, 1,               NULL, 0);
-xTaskCreatePinnedToCore(workerTask, "worker", 2048, NULL, WORKER_PRIORITY, NULL, 0);
-```
-
-Expected Serial Monitor output (busy loop, priority 3):
-
-```
-worker: vTaskDelay(10) · blink toggles/s: 2
->>> BOOT pressed: worker now uses a BUSY LOOP
-worker: busy loop      · blink toggles/s: 0
-E (12345) task_wdt: Task watchdog got triggered. The following tasks/users did not reset the watchdog in time:
-E (12345) task_wdt:  - IDLE0 (CPU 0)
-E (12345) task_wdt: Tasks currently running:
-E (12345) task_wdt: CPU 0: worker
-E (12345) task_wdt: CPU 1: loopTask
-```
-
-The exact `task_wdt` text depends on your core version. `loop()` runs on Core 1, so the status lines keep coming while Core 0 starves.
-
-| Problem | Likely cause | Fix |
-|---|---|---|
-| No watchdog message | Worker on Core 1 (Arduino watches IDLE0 only by default) | Keep both tasks pinned to Core 0 |
-| LED keeps blinking in busy mode | `WORKER_PRIORITY` is 1 | Expected: equal priorities take turns. Set it to 3 |
-| Pressing BOOT does nothing | Button bounce read as two presses | Press once, firmly; the sketch prints every switch |
-
-## Experiment 4: Core Pinning, One Core vs Two
-
-Two "heavy" tasks each do the same amount of maths (about 1 s alone). Run A pins both to Core 1: they take turns and both finish after ~2 s. Run B puts one on each core: real parallel work, ~1 s.
-
-The pin is the **last argument** of `xTaskCreatePinnedToCore()`. `xTaskCreate()` sets no pin: the task can run on either core.
-
-| Core | Name | Runs by default |
-|---|---|---|
-| 0 | PRO_CPU | System tasks; the Wi-Fi/Bluetooth stack when enabled (Phase 2) |
-| 1 | APP_CPU | `loopTask`: your Arduino code |
-
-**Hardware:** just the ESP32. Press **EN** to run the test again.
-
-#### [`Ch16_4_Core_Pinning`](Part-2-Scheduling/Ch16_4_Core_Pinning/Ch16_4_Core_Pinning.ino)
-
-```cpp
-//                                                       core ↓
-xTaskCreatePinnedToCore(heavy, "heavyA", 4096, NULL, 1, NULL, 0);
-xTaskCreatePinnedToCore(heavy, "heavyB", 4096, NULL, 1, NULL, 1);
-```
-
-Expected Serial Monitor output (your times will differ):
-
-```
---- Run A: both on Core 1 ---
-heavyA on core 1: 2010 ms
-heavyB on core 1: 2012 ms
-Run A total: 2013 ms
---- Run B: split across cores ---
-heavyA on core 0: 1006 ms
-heavyB on core 1: 1005 ms
-Run B total: 1007 ms
-Split is 2.0x faster. Press EN to run again.
-```
-
-| Problem | Likely cause | Fix |
-|---|---|---|
-| Run A is ~3x, not ~2x | `loop()` spinning on Core 1 at the same priority | Keep `vTaskDelete(NULL)` in `loop()` |
-| Times far from 1 s | Different CPU speed or compiler | Tune `WORK`; only the ratio matters |
-| Task watchdog message in Run B | Heavy task kept Core 0 busy too long | Keep one run under ~4 s (lower `WORK`) |
-
-## Experiment 5: How Big a Stack? Measure It.
-
-Every task has its own stack for local variables, function calls and `printf`. `uxTaskGetStackHighWaterMark(NULL)` returns the **least free stack ever seen**, in bytes on the ESP32. Size the stack from it: peak use + a safety margin.
-
-**Hardware:** just the ESP32. Run the sketch three times, changing `STACK_BYTES`:
-
-| `STACK_BYTES` | What happens |
+| Core | What runs there |
 |---|---|
-| 4096 | Comfortable. Note the free bytes: peak use = 4096 − free |
-| 2048 | Tight, or already overflowing, depending on how much `printf` needs |
-| 1536 | Overflow: the ESP32 catches it, names the task and reboots |
+| **Core 0** | The ESP32's own system work (and Wi-Fi, in Phase 2) |
+| **Core 1** | The Arduino core: `setup()` and `loop()` |
 
-#### [`Ch16_5_Stack_Size`](Part-2-Scheduling/Ch16_5_Stack_Size/Ch16_5_Stack_Size.ino)
+The only change from Experiment 1 is `xTaskCreatePinnedToCore()`. It has one extra argument at the end: the core number. Plain `xTaskCreate()` lets a task run on either core.
 
-```cpp
-void bigTask(void *p) {
-  for (;;) {
-    char buf[1024];                    // lives on this task's stack
-    snprintf(buf, sizeof buf, "t=%lu", millis());
-    Serial.println(buf);
-    Serial.printf("free: %u bytes\n", uxTaskGetStackHighWaterMark(NULL));
-    vTaskDelay(pdMS_TO_TICKS(1000));
-  }
-}
-xTaskCreate(bigTask, "big", STACK_BYTES, NULL, 1, NULL);   // bytes
-```
+#### Wiring
 
-Expected Serial Monitor output with 4096 (your numbers will differ):
+None.
 
-```
-t=1003
-free: 2276 bytes  (peak use 1820 bytes)
-```
-
-With 1536:
-
-```
-***ERROR*** A stack overflow in task big has been detected.
-Backtrace: 0x40083a8d:0x3ffb5f10 0x4008b2c1:0x3ffb5f30 ...
-Rebooting...
-```
-
-Decoding that backtrace is part of Chapter 17 (Debugging).
-
-| Problem | Likely cause | Fix |
-|---|---|---|
-| A different crash (e.g. `LoadProhibited`) instead of the overflow message | The overflow was so large it broke something before the check ran | Still a stack overflow. Increase the stack |
-| Free bytes keep shrinking over time | Stack use depends on the path the code takes | The high-water mark only ever goes down. Run long enough to hit every path |
-
-### Key ideas (Part 2)
-
-- **The highest-priority Ready task always runs.** Equal priorities take turns each tick.
-- **Priorities 0 to 24** on the ESP32. Use few levels; most tasks are fine at 1 or 2.
-- **A task that never Blocks** starves lower priorities, IDLE included, and the task watchdog fires (Chapter 19).
-- **Pin tasks** with `xTaskCreatePinnedToCore()` when timing matters. Core 0 is the system core.
-- **Stack size is in bytes.** Start big, measure the high-water mark, then trim.
-
----
-
-# Part 3: Tasks Talking
-
-## Experiment 6: A Queue Between Two Tasks
-
-`sensorTask` (Core 0) makes a value every 900 ms and sends it. `displayTask` (Core 1) receives it. A **queue** sits between them. `xQueueSend()` **copies** the value in, so no variable is shared and there's nothing to race on.
-
-Press **BOOT** to change the consumer's speed: **FAST → SLOW → STOPPED**.
-
-| Consumer | What you see |
-|---|---|
-| FAST | Queue nearly empty; the consumer is Blocked in `xQueueReceive()` most of the time |
-| SLOW | The queue fills: `queue full, dropped` |
-| STOPPED | Five values wait; everything else is dropped |
-
-The temperature is simulated so this runs on the bare board. Experiment 9 sends real DHT22 readings the same way.
-
-#### [`Ch16_6_Queue`](Part-3-Tasks-Talking/Ch16_6_Queue/Ch16_6_Queue.ino)
+#### [`Ch16_2_Two_Cores`](Part-2-Two-Cores/Ch16_2_Two_Cores/Ch16_2_Two_Cores.ino)
 
 ```cpp
-QueueHandle_t q = xQueueCreate(5, sizeof(float));   // 5 slots
+//                      function   name     stack parameter priority handle core
+xTaskCreatePinnedToCore(blinkTask, "blink", 2048, NULL,     1,       NULL,  0);
+xTaskCreatePinnedToCore(countTask, "count", 2048, NULL,     1,       NULL,  1);
 
-// producer
-if (xQueueSend(q, &temp, 0) != pdTRUE)              // 0 = don't wait if full
-  Serial.println("queue full, dropped");
-
-// consumer
-xQueueReceive(q, &t, portMAX_DELAY);                // Block until data arrives
-```
-
-Expected Serial Monitor output (SLOW):
-
-```
-[sensor]  sent 27.1 C · in queue: 4
-[display] got 26.9 C
-[sensor]  sent 27.2 C · in queue: 5
-[sensor]  queue full, dropped 27.3 C
-```
-
-| Problem | Likely cause | Fix |
-|---|---|---|
-| Never "queue full" | Consumer still FAST | Press BOOT once for SLOW |
-| Values arrive late | Queue full of old values | That's what a full queue means. Keep the consumer faster than the producer, or send with a timeout |
-
-## Experiment 7: A Mutex for Serial and a Shared Counter
-
-Task A (Core 0) and task B (Core 1) run at the same moment. Each prints 6 lines built from several `Serial.print()` calls, then adds 1 to a shared `count` 100,000 times. The test runs twice: **without** and **with** a mutex.
-
-| | Without mutex | With mutex |
-|---|---|---|
-| Counter | **Short of 200,000** every time | Exactly 200,000 |
-| Lines | Sometimes mixed: `[A] line [B] line 0` | Always whole |
-
-`count++` is three steps: read, add, write back. When both cores read the same value, both write back +1, and one increment is lost. That's a **race condition**.
-
-> **Honest detail:** in core 3.x each single `Serial.print()` call is already locked. A line only breaks *between* calls, so mixed lines appear only sometimes. The counter fails every time.
-
-#### [`Ch16_7_Mutex_Serial`](Part-3-Tasks-Talking/Ch16_7_Mutex_Serial/Ch16_7_Mutex_Serial.ino)
-
-```cpp
-SemaphoreHandle_t lock = xSemaphoreCreateMutex();
-
-xSemaphoreTake(lock, portMAX_DELAY);   // take the key (or wait, Blocked)
-count++;
-xSemaphoreGive(lock);                  // give it back
-```
-
-Expected Serial Monitor output (the first half varies):
-
-```
-===== WITHOUT mutex =====
-[A] line 0[B] line 0
-[A] line 1
-...
-count = 131208  (expected 200000)  LOST 68792
-
-===== WITH mutex =====
-[A] line 0
-[B] line 0
-...
-count = 200000  (expected 200000)  OK
-```
-
-> **A mutex is not a binary semaphore.** A mutex has an **owner** (only the task that took it may give it back) and **priority inheritance**. Use a mutex to guard a shared resource: Serial, the I2C bus, SPI. Use a semaphore to **signal** (Experiment 8).
-
-| Problem | Likely cause | Fix |
-|---|---|---|
-| Counter is right without the mutex | Both tasks on the same core and the race window was missed | Keep A on Core 0 and B on Core 1 |
-| Lines never mix | Serial's own per-call lock | Expected sometimes. Press EN to run again |
-
-## Experiment 8: The ISR Rings the Bell, a Task Does the Work
-
-An interrupt service routine (ISR) must be tiny: no `Serial`, no `delay()`, no I2C (callback: Chapter 10). So the BOOT-button ISR only **gives a binary semaphore**. `buttonTask` waits Blocked on it (0% CPU) and does the slow work when it wakes.
-
-```
-BOOT press → ISR (a few µs) → xSemaphoreGiveFromISR() → buttonTask wakes → Serial, debounce, ...
-```
-
-**The bounce problem:** a mechanical button bounces, so one press can fire the ISR several times. The task ignores gives that come within 50 ms of the last accepted press. The debounce lives in the task, where time is cheap.
-
-**Hardware:** just the ESP32 (BOOT button GPIO 0). No wiring.
-
-#### [`Ch16_8_ISR_Semaphore`](Part-3-Tasks-Talking/Ch16_8_ISR_Semaphore/Ch16_8_ISR_Semaphore.ino)
-
-```cpp
-SemaphoreHandle_t btnSem = xSemaphoreCreateBinary();
-
-void IRAM_ATTR onBoot() {                       // ISR: tiny
-  BaseType_t woken = pdFALSE;
-  xSemaphoreGiveFromISR(btnSem, &woken);
-  if (woken) portYIELD_FROM_ISR();              // switch to the woken task right away
-}
-
-void buttonTask(void *p) {
-  for (;;) {
-    xSemaphoreTake(btnSem, portMAX_DELAY);      // Blocked until the ISR gives
-    // slow work is fine here
-  }
-}
+// inside a task: which core am I running on?
+Serial.printf("core %d\n", xPortGetCoreID());
 ```
 
 Expected Serial Monitor output:
 
 ```
-buttonTask waiting on btnSem...
-press #1 · ISR fired 3 times so far
-  bounce ignored (2 ms after the last press)
-  bounce ignored (5 ms after the last press)
-press #2 · ISR fired 4 times so far
+loop() runs on core 1
+blinkTask runs on core 0
+countTask on core 1: count = 1
+countTask on core 1: count = 2
 ```
-
-Set `DEBOUNCE_MS` to 0 to see every bounce counted as a press.
 
 | Problem | Likely cause | Fix |
 |---|---|---|
-| "ISR fired" goes up by 1 per press, no bounces | Your board has a capacitor on the BOOT button | Fine: the hardware filters the bounce |
-| A press counted on release | Bounce on the rising edge, more than 50 ms later | Raise `DEBOUNCE_MS` to 80–100 |
-| Crash in the ISR | `Serial.print()` or `delay()` added to the ISR | Keep the ISR to the semaphore give; do the work in the task |
-
-### Key ideas (Part 3)
-
-- **Queue = pass data.** It copies values, so no variable is shared.
-- **Mutex = guard a shared resource.** One owner at a time, with priority inheritance.
-- **Binary semaphore = signal.** Ideal from an ISR: give and get out.
-- **Blocked tasks cost nothing.** A task waiting on a queue or semaphore uses no CPU.
+| Compile error on `xTaskCreatePinnedToCore` | Board is not an ESP32 | Select **ESP32 Dev Module** |
+| blinkTask prints a different core | `xTaskCreate()` used instead of the pinned version | Use `xTaskCreatePinnedToCore()` with `0` as the last argument |
 
 ---
 
-# Part 4: The Lab
+## Experiment 3: The Lab, Sensor → Queue → Display
 
-## Experiment 9: Sensor on Core 0 → Queue → Display on Core 1
+Everything together: two tasks on two cores, passing readings through a **queue**.
 
-Everything from this chapter, working together. It brings back the **DHT22** from Chapter 11 and the **I2C OLED** from Chapter 13.
-
-| Piece | Where | Job |
+| Task | Core | Job |
 |---|---|---|
-| `sensorTask` | Core 0 · priority 2 | Reads the DHT22 every 2 s with `vTaskDelayUntil()`, sends a `Reading` into the queue |
-| `readingQ` | — | Holds up to 5 `Reading`s, copied in and out |
-| `displayTask` | Core 1 · priority 1 | Blocks on `xQueueReceive()`, draws each reading on the OLED. The only task that touches I2C, so the OLED needs no mutex |
-| `logMutex` | — | Both tasks log to Serial through it, one whole line at a time |
-| `loopTask` | — | Nothing left to do: deletes itself |
+| `sensorTask` | 0 | Reads the DHT22 every 2 s and puts the reading in the queue (`xQueueSend`) |
+| `displayTask` | 1 | Waits for a reading (`xQueueReceive`) and shows it on the e-Paper |
 
-Every 10 readings both tasks print their free stack (callback: Experiment 5).
+It's the **same breadboard as Chapter 15**: nothing to rewire.
+
+The queue holds up to 5 readings. It keeps a **copy** of each one, so the two tasks never share a variable. While the queue is empty, `displayTask` just waits and uses no CPU. If the queue is full, new readings are dropped.
 
 #### Wiring
 
-**DHT22** (module with the pull-up on board):
+**DHT22** (module with the pull-up on board), same as Chapter 15:
 
 | DHT22 pin | ESP32 pin |
 |---|---|
-| VCC | 3V3 |
+| VCC | GPIO 26 (the sketch sets it HIGH; 3V3 also works) |
 | DATA | GPIO 27 |
 | GND | GND |
 
-**1.3" I2C OLED, SH1106 128×64** (same as Chapter 13):
+**Waveshare 1.54" e-Paper V2** (SPI), same as Chapters 13 and 15:
 
-| OLED pin | ESP32 pin |
+| e-Paper pin | ESP32 pin |
 |---|---|
 | VCC | 3V3 |
 | GND | GND |
-| SDA | GPIO 21 |
-| SCL | GPIO 22 |
+| DIN | GPIO 23 (MOSI) |
+| CLK | GPIO 18 (SCK) |
+| CS | GPIO 5 |
+| DC | GPIO 17 |
+| RST | GPIO 16 |
+| BUSY | GPIO 4 |
 
-> **Why GPIO 27 and not GPIO 15 like Chapter 11?** GPIO 15 is a strapping pin. GPIO 27 is free of boot side effects (same choice as Chapter 15).
+> **Why GPIO 27 and not GPIO 15 like Chapter 11?** GPIO 15 is a strapping pin. GPIO 27 has no boot side effects (same choice as Chapter 15).
 
 #### Libraries
 
@@ -499,75 +206,59 @@ Install from the Library Manager:
 | Library | Author |
 |---|---|
 | DHT sensor library | Adafruit (also installs *Adafruit Unified Sensor*) |
-| U8g2 | oliver |
+| GxEPD2 | Jean-Marc Zingg (also installs *Adafruit GFX Library*) |
 
-#### [`Ch16_9_Lab_Sensor_Display`](Part-4-Lab-Sensor-Display/Ch16_9_Lab_Sensor_Display/Ch16_9_Lab_Sensor_Display.ino)
+#### [`Ch16_3_Lab_Sensor_Display`](Part-3-Lab-Sensor-Display/Ch16_3_Lab_Sensor_Display/Ch16_3_Lab_Sensor_Display.ino)
 
 ```cpp
-struct Reading { float temp; float hum; uint32_t n; };
-readingQ = xQueueCreate(5, sizeof(Reading));
-logMutex = xSemaphoreCreateMutex();
+struct Reading { float temp; float hum; };        // one message in the queue
 
-xTaskCreatePinnedToCore(sensorTask,  "sensor",  4096, NULL, 2, NULL, 0);
-xTaskCreatePinnedToCore(displayTask, "display", 4096, NULL, 1, NULL, 1);
+readingQueue = xQueueCreate(5, sizeof(Reading));  // room for 5 readings
+
+// sensorTask (Core 0): put a reading in
+xQueueSend(readingQueue, &r, 0);                  // 0 = don't wait if full
+
+// displayTask (Core 1): wait for a reading, take it out
+xQueueReceive(readingQueue, &r, portMAX_DELAY);   // waits here
 ```
 
 Expected Serial Monitor output:
 
 ```
-[core 1] setup: queue, mutex and 2 tasks created
-[core 0] sensor: 27.4 C  62 % -> queue (#1)
-[core 1] display: drew #1
-[core 0] sensor: 27.5 C  62 % -> queue (#2)
-[core 1] display: drew #2
-...
-[core 0] sensor free stack: 2600 bytes
-[core 1] display free stack: 2900 bytes
+[core 0] sensor  sent 27.4 C  62 %
+[core 1] display got  27.4 C  62 %
+[core 0] sensor  sent 27.5 C  62 %
+[core 1] display got  27.5 C  62 %
 ```
 
-The OLED shows the temperature, humidity, the reading number and "core 1".
+The e-Paper shows the temperature and humidity, updated every 2 seconds with a fast partial refresh. An e-Paper refresh is slow, but the sensor doesn't care: it runs in its own task and still reads every 2 s.
 
 | Problem | Likely cause | Fix |
 |---|---|---|
-| `sensor: read failed` | DATA not on GPIO 27, or no pull-up | Check the wiring; a bare DHT22 sensor needs a 10 kΩ pull-up from DATA to 3V3 |
-| OLED stays blank | Wrong address or driver | This sketch is for the SH1106 at 0x3C. Run the Chapter 13 I2C scanner. For an SSD1306, change the U8g2 constructor |
-| Degree sign shows as a box | Font without the `°` glyph | Keep a `_tf` font (e.g. `u8g2_font_helvB18_tf`) |
-| Serial lines mixed | A log printed without the mutex | Log only through `logLine()` |
-
-### Key ideas (Part 4)
-
-- **One task per job**, each with its own loop and its own timing.
-- **Queues between tasks**, so nothing is shared.
-- **A mutex around anything shared** (here, Serial). The OLED belongs to one task, so it needs none.
-- **Producer on Core 0, consumer on Core 1.** In Phase 2, a Wi-Fi upload task joins them.
-- **Gotcha:** the DHT library turns interrupts off for a few ms during each read. Harmless here; timing-critical code can notice it.
+| `sensor  read failed` | DATA not on GPIO 27, or no pull-up | Check the wiring. A bare DHT22 sensor needs a 10 kΩ pull-up from DATA to 3V3 |
+| e-Paper stays blank | Wrong panel driver or SPI pins | This sketch is for the 200×200 **V2** panel (`GxEPD2_154_D67`). Check CS 5 / DC 17 / RST 16 / BUSY 4 |
+| Faint ghost of old numbers | Partial refresh leaves traces over time | Normal for e-Paper. Press EN for a full refresh |
+| `display got` never appears | Queue not created before the tasks | Keep `xQueueCreate()` above the two `xTaskCreatePinnedToCore()` lines |
 
 ---
 
 ## Chapter 16 summary
 
-| # | Experiment | New API | Lesson |
+| # | Experiment | New function | Lesson |
 |---|---|---|---|
-| 1 | Hello, tasks | `xTaskCreate()` · `pcTaskGetName()` · `xPortGetCoreID()` | `loop()` was a task all along |
-| 2 | vTaskDelay vs busy | `vTaskDelay()` · `vTaskDelayUntil()` | Block the task, not the CPU |
-| 3 | Priorities | `uxTaskPriorityGet()` | A task that never waits starves the others |
-| 4 | Core pinning | `xTaskCreatePinnedToCore()` | Two cores, half the time |
-| 5 | Stack size | `uxTaskGetStackHighWaterMark()` | Bytes on the ESP32; measure it |
-| 6 | Queue | `xQueueCreate()` · `xQueueSend()` · `xQueueReceive()` | Copy data, don't share it |
-| 7 | Mutex | `xSemaphoreCreateMutex()` · `xSemaphoreTake()` / `Give()` | One owner at a time |
-| 8 | ISR → semaphore | `xSemaphoreCreateBinary()` · `xSemaphoreGiveFromISR()` | Signal fast, work in a task |
-| 9 | The lab | all of the above | Sensor → queue → display |
+| 1 | Hello, tasks | `xTaskCreate()` | Two jobs run side by side. `loop()` was a task all along |
+| 2 | Two cores | `xTaskCreatePinnedToCore()` · `xPortGetCoreID()` | Pin a task to Core 0 or Core 1 |
+| 3 | The lab | `xQueueCreate()` · `xQueueSend()` · `xQueueReceive()` | Pass data between tasks with a queue |
 
-### Six gotchas to remember
+### Three rules to remember
 
-1. **Never return from a task.** Loop forever, or `vTaskDelete(NULL)`.
-2. **`xTaskCreate()` doesn't pin.** The task can run on either core.
-3. **Stack size is in bytes** on the ESP32. Measure it.
-4. **No slow work in an ISR.** Give a semaphore and get out.
-5. **Busy loops starve lower priorities**, IDLE0 included, and the watchdog fires (Chapter 19).
-6. **Some libraries pause interrupts** (the DHT library, a few ms per read).
+1. **A task never ends.** It loops forever with `while (true)`. If it returns, the ESP32 crashes and restarts.
+2. **`delay()` pauses only its own task.** The other tasks keep running.
+3. **Pass data with a queue**, not a shared variable.
 
-Next: **Chapter 17, Debugging.** Tasks fail in new ways: stack overflows, watchdogs, backtraces. Next, we learn to read them.
+Memory per task: 2048 bytes is enough for a small task. Give more when it uses a library: the e-Paper task gets 8192. More FreeRTOS tools (priorities, mutexes, semaphores) come later, when a project needs them.
+
+Next: **Chapter 17, Debugging.** A crash, a reboot, a strange value: how do you find out why?
 
 ---
 
